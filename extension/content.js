@@ -1,68 +1,95 @@
-// Blinky Content Script - Child Safety Monitor
+// Blinky Content Script - Child Safety Monitor (Optimized)
 
 class BlinkyMonitor {
   constructor() {
     this.isMonitoring = false;
-    this.scanCache = new Map();
+    this.scanCache = new Map();        // hash → {result, timestamp}
+    this.cacheExpiry = 5 * 60 * 1000;  // Cache results for 5 minutes
     this.blinkyPanel = null;
-    this.lastScanTime = 0;
-    this.scanDelay = 0; // No delay - scan everything immediately
     this.pendingThreats = [];
     this.batchTimeout = null;
+    this.scanQueue = [];               // Debounced scan queue
+    this.scanTimer = null;
+    this.conversationHistory = {};     // sender → [{text, score, time}]
+    this.threatLog = [];               // All threats for parent dashboard
     
     this.init();
   }
 
   init() {
-    // Bad words patterns for censoring (matches backend patterns)
+    // Bad words patterns for LOCAL-FIRST filtering (skip API for safe text)
     this.badWords = [
-      // Severe threats
       /\b(kill yourself|kys|k\s*y\s*s)\b/gi,
-      // Serious bullying
       /\b(die|hate you|nobody likes you|end yourself)\b/gi,
-      // Mean words
       /\b(stupid|dumb|idiot|loser|freak|weirdo|ugly|fat)\b/gi,
-      // Aggressive
       /\b(shut up|go away|you suck)\b/gi,
       /\b(crybaby|pathetic|worthless|useless)\b/gi,
-      // Profanity
       /\b(fuck|shit|damn|bitch|ass|hell)\b/gi,
       /\b(wtf|stfu|omfg|fml)\b/gi,
       /\b(fucking|shitty|bitchy|asshole)\b/gi,
-      // Grooming indicators
       /\b(secret|don't tell|between us|our little secret)\b/gi,
       /\b(meet me|come over|where do you live|send me)\b/gi,
       /\b(special friend|mature for your age|trust me)\b/gi,
-      // Inappropriate
       /\b(sex|sexual|naked|nude)\b/gi
     ];
+
+    // Grooming progression stages for pattern detection
+    this.groomingStages = {
+      trust_building: /\b(you're? (so )?(cool|mature|special|smart|pretty|beautiful|different)|i (really )?(like|care about|understand) you|you can trust me|i'm your friend)\b/gi,
+      isolation: /\b(don't tell|our secret|between us|no one understands you like|your parents wouldn't understand|they don't care about you)\b/gi,
+      desensitization: /\b(have you ever|do you know what|let me (show|teach)|it's normal|everyone does it|nothing wrong with)\b/gi,
+      personal_info: /\b(how old|where (do you|are you)|what school|home alone|when.*parents|send (me |a )?(pic|photo|selfie|video))\b/gi,
+      meeting: /\b(meet (up|me)|come (over|to)|pick you up|i('ll| will) come|give me your address|let's hang out)\b/gi,
+    };
     
     // Listen for messages from background script
     chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-      console.log('📨 Content script received message:', request.type);
-      
       switch (request.type) {
         case 'START_MONITORING':
           this.startMonitoring();
           break;
         case 'ANALYZE_SELECTED_TEXT':
-          console.log('🔍 Analyzing selected text:', request.text);
           this.analyzeTextDirect(request.text, request.context);
           sendResponse({success: true});
           break;
         case 'SHOW_BLINKY_WARNING':
-          console.log('⚠️ Showing Blinky warning for:', request.data);
           this.showBlinkyWarning(request.data, request.originalText);
           sendResponse({success: true});
           break;
         case 'SHOW_OFFLINE_MESSAGE':
           this.showOfflineMessage();
           break;
+        case 'GET_THREAT_LOG':
+          sendResponse({ threats: this.threatLog, conversations: this.conversationHistory });
+          break;
       }
     });
 
+    // Load saved threat log from storage
+    this.loadThreatLog();
+
     // Start monitoring immediately for chat platforms
     this.startMonitoring();
+  }
+
+  loadThreatLog() {
+    chrome.storage.local.get(['threatLog', 'conversationHistory'], (result) => {
+      if (result.threatLog) this.threatLog = result.threatLog;
+      if (result.conversationHistory) this.conversationHistory = result.conversationHistory;
+    });
+  }
+
+  saveThreatLog() {
+    // Keep last 200 threats and last 50 messages per sender
+    const trimmedLog = this.threatLog.slice(-200);
+    const trimmedConvos = {};
+    for (const [sender, messages] of Object.entries(this.conversationHistory)) {
+      trimmedConvos[sender] = messages.slice(-50);
+    }
+    chrome.storage.local.set({ 
+      threatLog: trimmedLog, 
+      conversationHistory: trimmedConvos 
+    });
   }
 
   startMonitoring() {
@@ -71,39 +98,63 @@ class BlinkyMonitor {
     this.isMonitoring = true;
     console.log('👻 Blinky is now watching for your safety!');
 
-    // Monitor for new messages/content only
-    this.observeNewContent();
+    // Proactively censor bad words on the page
+    this.censorPageContent();
     
-    // Show Blinky is active
+    this.observeNewContent();
     this.showBlinkyActive();
   }
 
+  // ─── OPTIMIZED: MutationObserver with debouncing ───
   observeNewContent() {
+    let censorTimer = null;
     const observer = new MutationObserver((mutations) => {
+      const textsToScan = [];
+      let hasNewContent = false;
+      
       mutations.forEach((mutation) => {
-        // Skip mutations in Blinky elements
         if (this.isBlinkyElement(mutation.target)) return;
         
-        // Check added nodes
         mutation.addedNodes.forEach((node) => {
           if (this.isBlinkyElement(node)) return;
+          hasNewContent = true;
           
           if (node.nodeType === Node.ELEMENT_NODE) {
-            this.scanNewElement(node);
+            // Immediately censor bad words in new elements
+            this.censorElementContent(node);
+            this.collectTextsFromElement(node, textsToScan);
           } else if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) {
-            console.log('📝 New text node:', node.textContent.trim());
-            this.checkTextContent(node.textContent.trim());
+            // Immediately censor bad words in new text nodes
+            this.censorTextNode(node);
+            const text = node.textContent.trim();
+            if (this.isValidMessage(text)) {
+              textsToScan.push({ text, element: node });
+            }
           }
         });
         
-        // Check modified text content
         if (mutation.type === 'characterData' && 
             mutation.target.textContent?.trim() &&
             !this.isBlinkyElement(mutation.target)) {
-          console.log('📝 Modified text:', mutation.target.textContent.trim());
-          this.checkTextContent(mutation.target.textContent.trim());
+          this.censorTextNode(mutation.target);
+          const text = mutation.target.textContent.trim();
+          if (this.isValidMessage(text)) {
+            textsToScan.push({ text, element: mutation.target });
+          }
         }
       });
+      
+      // Debounce: batch all texts and process after 300ms of quiet
+      if (textsToScan.length > 0) {
+        this.scanQueue.push(...textsToScan);
+        this.debounceScan();
+      }
+
+      // Debounced full page re-censor for lazy-loaded content
+      if (hasNewContent) {
+        if (censorTimer) clearTimeout(censorTimer);
+        censorTimer = setTimeout(() => this.censorPageContent(), 500);
+      }
     });
 
     observer.observe(document.body, {
@@ -112,99 +163,320 @@ class BlinkyMonitor {
       characterData: true
     });
   }
-  
-  checkTextContent(text, element = null) {
-    // Skip very short text or UI elements
-    if (text.length < 3 || text.length > 500 || this.isUIElement(text)) return;
-    
-    console.log('🔍 Checking text content:', text);
-    this.analyzeTextDirect(text, this.detectContext(), element);
+
+  debounceScan() {
+    if (this.scanTimer) clearTimeout(this.scanTimer);
+    this.scanTimer = setTimeout(() => {
+      this.processScanQueue();
+    }, 300); // Wait 300ms for DOM to settle
   }
 
-  scanNewElement(element) {
-    // Skip Blinky's own elements
+  processScanQueue() {
+    // Deduplicate by text content
+    const seen = new Set();
+    const unique = [];
+    for (const item of this.scanQueue) {
+      if (!seen.has(item.text)) {
+        seen.add(item.text);
+        unique.push(item);
+      }
+    }
+    this.scanQueue = [];
+    
+    unique.forEach(({ text, element }) => {
+      this.checkTextContent(text, element);
+    });
+  }
+
+  isValidMessage(text) {
+    return text && text.length >= 3 && text.length <= 500 && !this.isUIElement(text);
+  }
+  
+  checkTextContent(text, element = null) {
+    if (!this.isValidMessage(text)) return;
+    
+    // ─── OPTIMIZATION 1: Hash-based cache ───
+    const hash = this.hashText(text);
+    const cached = this.scanCache.get(hash);
+    if (cached && (Date.now() - cached.timestamp < this.cacheExpiry)) {
+      // Already scanned recently - use cached result
+      if (cached.result && cached.result.score >= 20) {
+        this.addThreatToBatch(cached.result, text, element);
+      }
+      return;
+    }
+    
+    // ─── OPTIMIZATION 2: Local pattern matching first ───
+    const localResult = this.localSafetyCheck(text);
+    
+    if (localResult.isSuspicious) {
+      // Only send suspicious text to backend for full AI analysis
+      this.analyzeTextDirect(text, this.detectContext(), element);
+    } else {
+      // Safe text - cache it and skip API call entirely
+      this.scanCache.set(hash, { result: { score: 0 }, timestamp: Date.now() });
+    }
+  }
+
+  // ─── LOCAL-FIRST: Fast client-side pattern matching ───
+  localSafetyCheck(text) {
+    const textLower = text.toLowerCase();
+    let isSuspicious = false;
+    let localScore = 0;
+    
+    // Check bad word patterns
+    for (const pattern of this.badWords) {
+      pattern.lastIndex = 0; // Reset regex state
+      if (pattern.test(textLower)) {
+        isSuspicious = true;
+        localScore += 30;
+      }
+    }
+    
+    // Check grooming stages
+    for (const [stage, pattern] of Object.entries(this.groomingStages)) {
+      pattern.lastIndex = 0;
+      if (pattern.test(textLower)) {
+        isSuspicious = true;
+        localScore += 25;
+      }
+    }
+    
+    // Check all caps (shouting)
+    if (/\b[A-Z]{4,}\b/.test(text) && text.split(' ').length > 1) {
+      localScore += 10;
+      if (localScore > 20) isSuspicious = true;
+    }
+    
+    return { isSuspicious, localScore };
+  }
+
+  // ─── CONVERSATION TRACKING: Track messages per sender ───
+  trackMessage(text, score, threatLevel) {
+    const platform = this.detectContext();
+    const senderKey = this.detectSender() || `${platform}_unknown_${Date.now() % 10000}`;
+    
+    if (!this.conversationHistory[senderKey]) {
+      this.conversationHistory[senderKey] = [];
+    }
+    
+    this.conversationHistory[senderKey].push({
+      text: text.substring(0, 100),
+      score,
+      threatLevel,
+      time: Date.now(),
+      platform
+    });
+    
+    // Keep last 20 messages per sender
+    if (this.conversationHistory[senderKey].length > 20) {
+      this.conversationHistory[senderKey] = this.conversationHistory[senderKey].slice(-20);
+    }
+    
+    // Check for grooming progression pattern
+    const groomingAlert = this.detectGroomingPattern(senderKey);
+    if (groomingAlert) {
+      this.showGroomingAlert(groomingAlert, senderKey);
+    }
+    
+    // Save to storage for parent dashboard
+    this.saveThreatLog();
+  }
+
+  detectSender() {
+    // Try to extract sender name from the page based on platform
+    const platform = this.detectContext();
+    let sender = null;
+    
+    try {
+      switch (platform) {
+        case 'discord':
+          const discordUser = document.querySelector('[class*="username"]');
+          sender = discordUser?.textContent?.trim();
+          break;
+        case 'instagram':
+          const igUser = document.querySelector('[class*="notranslate"]');
+          sender = igUser?.textContent?.trim();
+          break;
+        case 'whatsapp':
+          const waUser = document.querySelector('[data-testid="conversation-info-header"] span');
+          sender = waUser?.textContent?.trim();
+          break;
+        default:
+          sender = null;
+      }
+    } catch (e) { /* ignore */ }
+    
+    return sender;
+  }
+
+  // ─── GROOMING PATTERN DETECTION ───
+  detectGroomingPattern(senderKey) {
+    const messages = this.conversationHistory[senderKey];
+    if (!messages || messages.length < 3) return null;
+    
+    // Analyze last 10 messages for grooming stage progression
+    const recent = messages.slice(-10);
+    const stagesDetected = new Set();
+    const stageTimeline = [];
+    
+    recent.forEach(msg => {
+      const textLower = msg.text.toLowerCase();
+      for (const [stage, pattern] of Object.entries(this.groomingStages)) {
+        pattern.lastIndex = 0;
+        if (pattern.test(textLower)) {
+          stagesDetected.add(stage);
+          stageTimeline.push({ stage, time: msg.time, text: msg.text });
+        }
+      }
+    });
+    
+    // Grooming alert if 3+ different stages detected from same sender
+    if (stagesDetected.size >= 3) {
+      return {
+        stages: Array.from(stagesDetected),
+        timeline: stageTimeline,
+        messageCount: recent.length,
+        severity: stagesDetected.has('meeting') ? 'CRITICAL' : 'HIGH'
+      };
+    }
+    
+    // Also alert on 2 stages if one is meeting/personal info
+    if (stagesDetected.size >= 2 && 
+        (stagesDetected.has('meeting') || stagesDetected.has('personal_info'))) {
+      return {
+        stages: Array.from(stagesDetected),
+        timeline: stageTimeline,
+        messageCount: recent.length,
+        severity: 'HIGH'
+      };
+    }
+    
+    return null;
+  }
+
+  showGroomingAlert(alert, senderKey) {
+    // Remove existing panel first
+    this.removeBlinkyPanel();
+    
+    const stageLabels = {
+      trust_building: '🤝 Building Trust',
+      isolation: '🔒 Trying to Isolate',
+      desensitization: '⚠️ Pushing Boundaries',
+      personal_info: '📍 Asking Personal Info',
+      meeting: '🚨 Wants to Meet'
+    };
+    
+    const panel = document.createElement('div');
+    panel.id = 'blinky-safety-panel';
+    panel.className = 'grooming-alert';
+    panel.innerHTML = `
+      <div class="blinky-header" style="background: rgba(255,0,0,0.15);">
+        <img src="${chrome.runtime.getURL('images/blinky_sobbing.png')}" 
+             alt="Blinky" class="blinky-avatar">
+        <div class="blinky-title">
+          <h3>🚨 Grooming Pattern Detected</h3>
+          <span class="threat-level high">${alert.severity} RISK</span>
+        </div>
+        <button class="blinky-close" onclick="this.closest('#blinky-safety-panel').remove()">×</button>
+      </div>
+      
+      <div class="blinky-content">
+        <div class="warning-message" style="background: #ffe0e0; border-left: 4px solid #ff0000;">
+          🚨 Blinky has been watching this conversation and noticed a <strong>dangerous pattern</strong>. 
+          This person's messages follow a grooming pattern — this is how some adults try to trick kids online.
+        </div>
+        
+        <div class="findings" style="margin-top: 12px;">
+          <strong>Pattern detected over ${alert.messageCount} messages:</strong>
+          <div style="margin-top: 8px;">
+            ${alert.stages.map(stage => 
+              `<div style="padding: 6px 10px; margin: 4px 0; background: rgba(255,0,0,0.08); border-radius: 8px; font-size: 13px;">
+                ${stageLabels[stage] || stage}
+              </div>`
+            ).join('')}
+          </div>
+        </div>
+        
+        <div class="suggestions" style="margin-top: 12px;">
+          <strong>What you should do RIGHT NOW:</strong>
+          <div class="suggestion-buttons" style="margin-top: 8px;">
+            <button class="suggestion-btn" style="background: #ff4444; color: white;" 
+              onclick="blinkyMonitor.handleSuggestion('Block this person immediately')">🚫 Block This Person</button>
+            <button class="suggestion-btn" style="background: #ff6600; color: white;" 
+              onclick="blinkyMonitor.handleSuggestion('Tell a parent or teacher right now')">👨‍👩‍👧 Tell a Trusted Adult</button>
+            <button class="suggestion-btn" 
+              onclick="blinkyMonitor.handleSuggestion('Do not respond to any more messages')">🔇 Don't Reply</button>
+          </div>
+        </div>
+        
+        <div class="blinky-actions" style="margin-top: 12px;">
+          <button class="action-btn help" onclick="blinkyMonitor.getHelp()" style="width: 100%;">🆘 Get Help Now</button>
+        </div>
+      </div>
+    `;
+
+    this.blinkyPanel = panel;
+    document.body.appendChild(panel);
+    
+    // Log to parent dashboard
+    this.threatLog.push({
+      type: 'GROOMING_PATTERN',
+      severity: alert.severity,
+      sender: senderKey,
+      stages: alert.stages,
+      messageCount: alert.messageCount,
+      time: Date.now(),
+      platform: this.detectContext()
+    });
+    this.saveThreatLog();
+  }
+
+  collectTextsFromElement(element, results) {
     if (this.isBlinkyElement(element)) return;
     
-    // Look for actual message content by checking for specific patterns
-    const messageSelectors = [
-      '[data-testid*="message"]',
-      '.message-content',
-      '.message-text',
-      '[role="gridcell"] span',
-      'div[dir="auto"]',
-      'p',
-      'span'
-    ];
+    // Platform-specific message selectors for efficiency
+    const platform = this.detectContext();
+    const selectors = this.getPlatformSelectors(platform);
     
-    // Check if this element or its children contain message content
     let foundMessage = false;
     
-    for (const selector of messageSelectors) {
+    for (const selector of selectors) {
       const messageElements = element.querySelectorAll ? element.querySelectorAll(selector) : [];
       messageElements.forEach(msgEl => {
         if (this.isBlinkyElement(msgEl)) return;
-        
         const text = msgEl.textContent?.trim();
-        if (text && text.length > 3 && text.length < 500 && !this.isUIElement(text)) {
-          console.log('💬 Found message content:', text.substring(0, 50));
-          this.checkTextContent(text, msgEl);
+        if (this.isValidMessage(text)) {
+          results.push({ text, element: msgEl });
           foundMessage = true;
         }
       });
     }
     
-    // Fallback: check direct text content if no message found
     if (!foundMessage) {
       const elementText = element.textContent?.trim();
-      if (elementText && elementText.length > 3 && elementText.length < 500 && 
-          !this.isUIElement(elementText)) {
-        console.log('💬 Direct message text:', elementText.substring(0, 50));
-        this.checkTextContent(elementText, element);
+      if (this.isValidMessage(elementText)) {
+        results.push({ text: elementText, element });
       }
     }
   }
 
-  scanExistingContent() {
-    console.log('🔍 Scanning ALL existing content on page...');
+  // ─── PLATFORM-SPECIFIC selectors for targeted scanning ───
+  getPlatformSelectors(platform) {
+    const platformSelectors = {
+      discord: ['[class*="messageContent"]', '[class*="markup"]', '[id*="message-content"]'],
+      instagram: ['div[dir="auto"]', '[class*="notranslate"]', 'span[dir="auto"]'],
+      facebook: ['div[dir="auto"]', '[data-ad-preview="message"]', '[class*="message"]'],
+      whatsapp: ['span.selectable-text', 'div.copyable-text span', '[data-testid="msg-container"] span'],
+      youtube: ['#content-text', 'yt-formatted-string#content-text'],
+      tiktok: ['[class*="CommentText"]', '[class*="comment-text"]'],
+      roblox: ['[class*="chat-message"]', '.message-content'],
+    };
     
-    // Scan ALL text elements on page
-    const allTextElements = document.querySelectorAll('p, span, div, h1, h2, h3, h4, h5, h6, a, li');
-    
-    let scannedCount = 0;
-    allTextElements.forEach(element => {
-      if (this.isBlinkyElement(element)) return;
-      
-      const text = element.textContent?.trim();
-      if (text && text.length > 5 && text.length < 1000 && !this.isUIElement(text)) {
-        // Only scan leaf elements to avoid duplicates
-        const hasTextChildren = Array.from(element.children).some(child => 
-          child.textContent?.trim().length > 0
-        );
-        
-        if (!hasTextChildren) {
-          console.log(`📝 Initial scan: "${text.substring(0, 50)}..."`);
-          this.checkTextContent(text, element);
-          scannedCount++;
-        }
-      }
-    });
-    
-    console.log(`🔍 Scanned ${scannedCount} text elements`);
-  }
-
-  analyzeMessage(messageElement) {
-    if (!messageElement || !messageElement.textContent) return;
-
-    const text = messageElement.textContent.trim();
-    
-    // Skip UI elements, icons, and non-message content
-    if (this.isUIElement(text)) return;
-    if (text.length < 5 || text.length > 1000) return;
-
-    console.log('🔍 Blinky analyzing:', text.substring(0, 50) + '...');
-
-    // Analyze directly instead of sending to background
-    this.analyzeTextDirect(text, this.detectContext());
+    return platformSelectors[platform] || [
+      '[data-testid*="message"]', '.message-content', '.message-text',
+      'div[dir="auto"]', 'p', 'span'
+    ];
   }
   
   isBlinkyElement(element) {
@@ -271,13 +543,81 @@ class BlinkyMonitor {
     let censored = text;
     
     this.badWords.forEach(pattern => {
+      pattern.lastIndex = 0;
       censored = censored.replace(pattern, (match) => {
-        // Replace with asterisks, keep length for context
         return '█'.repeat(Math.min(match.length, 8));
       });
     });
     
     return censored;
+  }
+
+  // ─── PROACTIVE PAGE CENSORING: Walk all text nodes and censor bad words ───
+  censorPageContent() {
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_TEXT,
+      {
+        acceptNode: (node) => {
+          // Skip Blinky's own elements
+          if (this.isBlinkyElement(node.parentNode)) return NodeFilter.FILTER_REJECT;
+          // Skip script/style/textarea/input elements
+          const tag = node.parentNode?.tagName;
+          if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'NOSCRIPT') {
+            return NodeFilter.FILTER_REJECT;
+          }
+          // Only process nodes that contain bad words
+          const text = node.textContent;
+          if (!text || text.trim().length === 0) return NodeFilter.FILTER_REJECT;
+          for (const pattern of this.badWords) {
+            pattern.lastIndex = 0;
+            if (pattern.test(text)) return NodeFilter.FILTER_ACCEPT;
+          }
+          return NodeFilter.FILTER_REJECT;
+        }
+      }
+    );
+
+    const nodesToCensor = [];
+    while (walker.nextNode()) {
+      nodesToCensor.push(walker.currentNode);
+    }
+
+    nodesToCensor.forEach(node => {
+      const original = node.textContent;
+      const censored = this.censorText(original);
+      if (censored !== original) {
+        node.textContent = censored;
+      }
+    });
+
+    console.log(`🔇 Blinky censored ${nodesToCensor.length} text segments on the page`);
+  }
+
+  // Censor a single text node immediately
+  censorTextNode(node) {
+    if (!node || !node.textContent) return;
+    const tag = node.parentNode?.tagName;
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'INPUT') return;
+    
+    const original = node.textContent;
+    const censored = this.censorText(original);
+    if (censored !== original) {
+      node.textContent = censored;
+    }
+  }
+
+  // Censor all text within an element immediately
+  censorElementContent(element) {
+    if (!element || this.isBlinkyElement(element)) return;
+    const tag = element.tagName;
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'INPUT') return;
+    
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, null);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    
+    nodes.forEach(node => this.censorTextNode(node));
   }
 
   looksLikeMessage(text) {
@@ -854,38 +1194,56 @@ class BlinkyMonitor {
   }
 
   async analyzeTextDirect(text, context = 'manual', element = null) {
+    // Check cache first
+    const hash = this.hashText(text);
+    const cached = this.scanCache.get(hash);
+    if (cached && (Date.now() - cached.timestamp < this.cacheExpiry)) {
+      if (cached.result && cached.result.score >= 20 && element) {
+        this.addThreatToBatch(cached.result, text, element);
+      }
+      return;
+    }
+
     try {
-      console.log('📞 Making direct API call for:', text.substring(0, 50));
-      
       const response = await fetch('http://localhost:5000/analyze', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          text: text,
-          context: context
-        })
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, context })
       });
 
-      if (!response.ok) {
-        throw new Error(`Server error: ${response.status}`);
-      }
+      if (!response.ok) throw new Error(`Server error: ${response.status}`);
 
       const result = await response.json();
-      console.log('📊 Direct analysis result:', result);
+      
+      // Cache the result
+      this.scanCache.set(hash, { result: result.data, timestamp: Date.now() });
       
       if (result.success && result.data.score >= 20) {
-        console.log('⚠️ Adding threat to batch, score:', result.data.score);
         this.addThreatToBatch(result.data, text, element);
+        
+        // Track in conversation history
+        this.trackMessage(text, result.data.score, result.data.threat_level);
+        
+        // Log threat for parent dashboard
+        this.threatLog.push({
+          type: 'THREAT',
+          text: text.substring(0, 100),
+          score: result.data.score,
+          threatLevel: result.data.threat_level,
+          findings: result.data.findings,
+          platform: this.detectContext(),
+          time: Date.now(),
+          url: window.location.hostname
+        });
+        this.saveThreatLog();
       } else {
-        console.log('✅ Content is safe, score:', result.data.score);
         this.showSafeMessage(context);
       }
       
     } catch (error) {
-      console.error('❌ Direct analysis error:', error);
-      this.showOfflineMessage();
+      console.error('❌ Analysis error:', error);
+      // Don't spam offline messages - only show for manual scans
+      if (context === 'manual') this.showOfflineMessage();
     }
   }
 

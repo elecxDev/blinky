@@ -20,12 +20,15 @@ app.add_middleware(
     allow_headers=["*"]
 )
 
-# Load toxicity detection model
+# Load toxicity detection model (force PyTorch to avoid TensorFlow/Keras issues)
 try:
-    toxicity_classifier = pipeline("text-classification", model="unitary/toxic-bert")
+    toxicity_classifier = pipeline("text-classification", model="unitary/toxic-bert", framework="pt")
 except:
-    # Fallback to a lighter model if toxic-bert fails
-    toxicity_classifier = pipeline("sentiment-analysis", model="cardiffnlp/twitter-roberta-base-sentiment-latest")
+    try:
+        toxicity_classifier = pipeline("sentiment-analysis", model="cardiffnlp/twitter-roberta-base-sentiment-latest", framework="pt")
+    except:
+        toxicity_classifier = None
+        print("⚠️ AI models unavailable - using pattern matching only")
 
 # Child safety detection patterns
 BULLYING_PATTERNS = [
@@ -156,6 +159,8 @@ def detect_scams(text):
     return min(100, score), findings
 
 def ai_toxicity_analysis(text):
+    if toxicity_classifier is None:
+        return 0, []
     try:
         result = toxicity_classifier(text)
         
@@ -265,12 +270,91 @@ async def analyze_text(request: SafetyRequest):
         print(f"📝 Analyzing text: '{request.text[:50]}...' (context: {request.context})")
         result = analyze_safety(request.text, request.context)
         print(f"🎯 Analysis result: {result['threat_level']} risk (score: {result['score']})")
-        print(f"👻 Blinky emotion: {result['blinky_emotion']}")
         if result['findings']:
             print(f"🔍 Findings: {result['findings']}")
         return {"success": True, "data": result}
     except Exception as e:
         print(f"❌ Analysis error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+# Grooming pattern analysis endpoint
+class GroomingRequest(BaseModel):
+    messages: list  # [{text, time, sender}]
+    sender: str = "unknown"
+
+GROOMING_STAGES = {
+    "trust_building": [
+        r"\b(you're? (so )?(cool|mature|special|smart|pretty|beautiful|different))\b",
+        r"\b(i (really )?(like|care about|understand) you)\b",
+        r"\b(you can trust me|i'm your friend)\b"
+    ],
+    "isolation": [
+        r"\b(don't tell|our secret|between us|our little secret)\b",
+        r"\b(no one understands you like|your parents wouldn't understand)\b",
+        r"\b(they don't care about you|only i understand)\b"
+    ],
+    "desensitization": [
+        r"\b(have you ever|do you know what|let me (show|teach))\b",
+        r"\b(it's normal|everyone does it|nothing wrong with)\b"
+    ],
+    "personal_info": [
+        r"\b(how old|where (do you|are you)|what school|home alone)\b",
+        r"\b(send (me |a )?(pic|photo|selfie|video))\b",
+        r"\b(when.*parents (leave|gone|work|away))\b"
+    ],
+    "meeting": [
+        r"\b(meet (up|me)|come (over|to)|pick you up)\b",
+        r"\b(give me your address|let's hang out|i('ll| will) come)\b"
+    ]
+}
+
+@app.post("/analyze-grooming")
+async def analyze_grooming(request: GroomingRequest):
+    try:
+        stages_found = {}
+        timeline = []
+        
+        for msg in request.messages:
+            text = msg.get("text", "").lower()
+            for stage, patterns in GROOMING_STAGES.items():
+                for pattern in patterns:
+                    if re.search(pattern, text, re.IGNORECASE):
+                        if stage not in stages_found:
+                            stages_found[stage] = []
+                        stages_found[stage].append({
+                            "time": msg.get("time"),
+                            "matched": True
+                        })
+                        timeline.append({
+                            "stage": stage,
+                            "time": msg.get("time")
+                        })
+        
+        num_stages = len(stages_found)
+        is_grooming = num_stages >= 3 or (num_stages >= 2 and ("meeting" in stages_found or "personal_info" in stages_found))
+        
+        severity = "SAFE"
+        if is_grooming:
+            severity = "CRITICAL" if "meeting" in stages_found else "HIGH"
+        elif num_stages >= 2:
+            severity = "MEDIUM"
+        elif num_stages >= 1:
+            severity = "LOW"
+        
+        return {
+            "success": True,
+            "data": {
+                "is_grooming": is_grooming,
+                "severity": severity,
+                "stages_detected": list(stages_found.keys()),
+                "num_stages": num_stages,
+                "timeline": timeline,
+                "message_count": len(request.messages),
+                "sender": request.sender
+            }
+        }
+    except Exception as e:
+        print(f"❌ Grooming analysis error: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
 
 async def chat_with_blinky(message: str):

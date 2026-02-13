@@ -510,13 +510,15 @@
 .notification-content {
   padding: 12px;
   transition: all 0.3s ease;
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.95);
   border-radius: 0 0 10px 10px;
+  color: #333 !important;
 }
 
 .notification-content .findings,
 .notification-content .suggestions {
   margin-bottom: 8px;
+  color: #333 !important;
 }
 
 .notification-content .findings strong,
@@ -524,7 +526,7 @@
   display: block;
   margin-bottom: 4px;
   font-size: 10px;
-  color: #333;
+  color: #333 !important;
 }
 
 .notification-content .findings ul,
@@ -532,6 +534,7 @@
   margin: 0;
   padding-left: 12px;
   font-size: 9px;
+  color: #333 !important;
 }
 
 .notification-content .findings li,
@@ -541,6 +544,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  color: #333 !important;
 }
 
 .copy-btn {

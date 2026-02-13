@@ -1,5 +1,12 @@
 // Blinky Onboarding Script
 
+document.addEventListener('DOMContentLoaded', () => {
+  const setupBtn = document.getElementById('setupBtn');
+  if (setupBtn) {
+    setupBtn.addEventListener('click', completeSetup);
+  }
+});
+
 function completeSetup() {
     const form = document.getElementById('setupForm');
     const formData = new FormData(form);
@@ -45,9 +52,14 @@ function showSuccess() {
             
             <p style="color: #666; margin: 20px 0;">You can close this tab now. Blinky is working in the background!</p>
             
-            <button onclick="window.close()" style="background: #4CAF50; color: white; border: none; padding: 15px 30px; border-radius: 20px; font-size: 16px; cursor: pointer; font-family: inherit;">
+            <button id="closeBtn" style="background: #4CAF50; color: white; border: none; padding: 15px 30px; border-radius: 20px; font-size: 16px; cursor: pointer; font-family: inherit;">
                 Close & Start Protecting 👻
             </button>
         </div>
     `;
+    // Attach close button listener after DOM update
+    const closeBtn = document.getElementById('closeBtn');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => window.close());
+    }
 }

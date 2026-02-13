@@ -125,6 +125,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     case 'OPEN_CHAT_PAGE':
       chrome.tabs.create({ url: chrome.runtime.getURL('chat.html') });
       break;
+    case 'OPEN_DASHBOARD':
+      chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html') });
+      break;
   }
 });
 

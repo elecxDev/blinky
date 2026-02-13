@@ -43,7 +43,7 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["images/*.png", "onboarding.html", "onboarding.js"],
+      "resources": ["images/*.png", "onboarding.html", "onboarding.js", "dashboard.html", "dashboard.js", "chat.html", "chat.js"],
       "matches": ["<all_urls>"]
     }
   ]

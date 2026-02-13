@@ -136,4 +136,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // Auto-focus on text input
   textInput.focus();
+
+  // Parent Dashboard button
+  const dashboardBtn = document.getElementById('dashboardBtn');
+  if (dashboardBtn) {
+    dashboardBtn.addEventListener('click', () => {
+      chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD' });
+    });
+  }
 });
