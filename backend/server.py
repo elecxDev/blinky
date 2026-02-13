@@ -86,17 +86,17 @@ def detect_bullying(text):
         matches = re.findall(pattern, text_lower, re.IGNORECASE)
         if matches:
             if i == 1:  # die, hate you, nobody likes you
-                findings.append(f"Serious bullying detected: {matches[0]}")
+                findings.append("Serious bullying detected: hurtful threats")
                 score += 50
             else:
-                findings.append(f"Bullying language detected: {matches[0]}")
+                findings.append("Bullying language detected: mean words")
                 score += 30
     
     # Check profanity
     for pattern in PROFANITY_PATTERNS:
         matches = re.findall(pattern, text_lower, re.IGNORECASE)
         if matches:
-            findings.append(f"Inappropriate language: {matches[0]}")
+            findings.append("Inappropriate language: bad words")
             score += 25
     
     # All caps (shouting)
@@ -119,7 +119,7 @@ def detect_grooming(text):
     for pattern in GROOMING_PATTERNS:
         matches = re.findall(pattern, text_lower)
         if matches:
-            findings.append(f"Grooming indicator: {matches[0]}")
+            findings.append("Grooming indicator: suspicious behavior detected")
             score += 50  # High severity
     
     # Age-related questions
@@ -137,7 +137,7 @@ def detect_inappropriate_content(text):
     for pattern in INAPPROPRIATE_PATTERNS:
         matches = re.findall(pattern, text_lower)
         if matches:
-            findings.append(f"Inappropriate content: {matches[0]}")
+            findings.append("Inappropriate content: age-inappropriate topics")
             score += 40
     
     return min(100, score), findings
@@ -150,7 +150,7 @@ def detect_scams(text):
     for pattern in SCAM_PATTERNS:
         matches = re.findall(pattern, text_lower)
         if matches:
-            findings.append(f"Potential scam: {matches[0]}")
+            findings.append("Potential scam: suspicious request detected")
             score += 35
     
     return min(100, score), findings

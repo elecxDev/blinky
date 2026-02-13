@@ -14,6 +14,29 @@ class BlinkyMonitor {
   }
 
   init() {
+    // Bad words patterns for censoring (matches backend patterns)
+    this.badWords = [
+      // Severe threats
+      /\b(kill yourself|kys|k\s*y\s*s)\b/gi,
+      // Serious bullying
+      /\b(die|hate you|nobody likes you|end yourself)\b/gi,
+      // Mean words
+      /\b(stupid|dumb|idiot|loser|freak|weirdo|ugly|fat)\b/gi,
+      // Aggressive
+      /\b(shut up|go away|you suck)\b/gi,
+      /\b(crybaby|pathetic|worthless|useless)\b/gi,
+      // Profanity
+      /\b(fuck|shit|damn|bitch|ass|hell)\b/gi,
+      /\b(wtf|stfu|omfg|fml)\b/gi,
+      /\b(fucking|shitty|bitchy|asshole)\b/gi,
+      // Grooming indicators
+      /\b(secret|don't tell|between us|our little secret)\b/gi,
+      /\b(meet me|come over|where do you live|send me)\b/gi,
+      /\b(special friend|mature for your age|trust me)\b/gi,
+      // Inappropriate
+      /\b(sex|sexual|naked|nude)\b/gi
+    ];
+    
     // Listen for messages from background script
     chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       console.log('📨 Content script received message:', request.type);
@@ -242,6 +265,20 @@ class BlinkyMonitor {
     
     return uiPatterns.some(pattern => pattern.test(text));
   }
+  
+  censorText(text) {
+    // Censor harmful words so kids don't see them
+    let censored = text;
+    
+    this.badWords.forEach(pattern => {
+      censored = censored.replace(pattern, (match) => {
+        // Replace with asterisks, keep length for context
+        return '█'.repeat(Math.min(match.length, 8));
+      });
+    });
+    
+    return censored;
+  }
 
   looksLikeMessage(text) {
     // Skip obvious UI elements
@@ -428,7 +465,12 @@ class BlinkyMonitor {
       display: inline !important;
       font-weight: bold !important;
     `;
-    highlight.textContent = text;
+    // Censor the text before displaying
+    const censoredText = this.censorText(text);
+    highlight.textContent = censoredText;
+    
+    // Store original text as data attribute (for backend analysis only)
+    highlight.setAttribute('data-original-text', text);
     
     // Add hover tooltip
     highlight.addEventListener('mouseenter', (e) => {
@@ -517,11 +559,15 @@ class BlinkyMonitor {
     const notification = document.createElement('div');
     notification.className = `blinky-notification ${data.threat_level.toLowerCase()}`;
     notification.id = notificationId;
+    // Censor the text in sidebar
+    const censoredText = this.censorText(text);
+    const displayText = censoredText.substring(0, 40) + (censoredText.length > 40 ? '...' : '');
+    
     notification.innerHTML = `
       <div class="notification-header">
         <img src="${chrome.runtime.getURL(`images/blinky_${data.blinky_emotion}.png`)}" class="mini-blinky">
         <span class="threat-badge">${data.threat_level}</span>
-        <div class="detected-text">"${text.substring(0, 30)}${text.length > 30 ? '...' : ''}"</div>
+        <div class="detected-text">"${displayText}"</div>
         <span class="expand-arrow">▶</span>
         <button class="close-notification" onclick="event.stopPropagation(); this.closest('.blinky-notification').remove()">×</button>
       </div>
