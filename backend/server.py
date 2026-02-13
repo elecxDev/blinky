@@ -358,13 +358,14 @@ async def analyze_grooming(request: GroomingRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 async def chat_with_blinky(message: str):
-    """Chat with Blinky using Mistral AI"""
+    """Chat with Blinky using Mistral AI with fallback to rule-based responses"""
     try:
         api_key = os.getenv('MISTRAL_API_KEY')
         if not api_key:
-            return "I'm having trouble connecting to my brain! Ask a grown-up to check my settings. 🤔"
+            print("⚠️ No Mistral API key found - using fallback chat")
+            return get_fallback_response(message)
         
-        system_prompt = """You are Blinky, a friendly ghost who is a digital safety companion for children aged 8-16. You are wise, caring, and speak like a confident elder who genuinely cares about kids' wellbeing. Your personality is:
+        system_prompt = """You are Blinky, a friendly friend ghost who is a digital safety companion for children aged 8-16. You are wise, caring, and speak like a confident elder who genuinely cares about kids' wellbeing. Your personality is:
 
 - Warm and encouraging, like a favorite grandparent
 - Uses simple, age-appropriate language
@@ -381,8 +382,10 @@ You help kids with:
 - Building confidence to speak up about problems
 - Understanding that it's not their fault when bad things happen online
 
-Keep responses under 100 words and always end with encouragement."""
+Keep responses under 100 words and always end with encouragement.
+Make sure to speak like a human, and not like a robot."""
         
+        print(f"🤖 Calling Mistral API for message: {message[:50]}...")
         response = requests.post(
             'https://api.mistral.ai/v1/chat/completions',
             headers={
@@ -401,15 +404,62 @@ Keep responses under 100 words and always end with encouragement."""
             timeout=10
         )
         
+        print(f"📡 Mistral API response status: {response.status_code}")
+        
         if response.status_code == 200:
             data = response.json()
-            return data['choices'][0]['message']['content']
+            ai_response = data['choices'][0]['message']['content']
+            print(f"✅ AI response: {ai_response[:50]}...")
+            return ai_response
         else:
-            return "I'm feeling a bit dizzy right now! Can you try asking me again in a moment? 👻💫"
+            error_text = response.text[:200]
+            print(f"❌ Mistral API error {response.status_code}: {error_text}")
+            print("🔄 Falling back to rule-based chat")
+            return get_fallback_response(message)
             
     except Exception as e:
-        print(f"Chat error: {e}")
-        return "Oops! My ghostly powers are acting up. Try asking me again, or talk to a trusted grown-up! 👻💙"
+        print(f"❌ Chat error: {type(e).__name__}: {str(e)}")
+        print("🔄 Falling back to rule-based chat")
+        return get_fallback_response(message)
+
+def get_fallback_response(message: str):
+    """Rule-based fallback chat when AI is unavailable"""
+    message_lower = message.lower()
+    
+    # Greetings
+    if any(word in message_lower for word in ['hi', 'hello', 'hey', 'sup', 'yo']):
+        return "Hey there! 👻 I'm Blinky, your safety buddy! How can I help you stay safe online today? Feel free to ask me anything about dealing with mean messages, staying safe, or just chat! 💙"
+    
+    # Bullying/mean messages
+    if any(word in message_lower for word in ['bully', 'mean', 'rude', 'insult', 'hate']):
+        return "I'm sorry someone's being mean to you. 💙 Remember: mean words say more about them than you! Here's what you can do: 1) Don't respond (they want a reaction), 2) Block them, 3) Save screenshots and tell a trusted adult. You deserve to feel safe! Stay strong! 💪✨"
+    
+    # Strangers/personal info
+    if any(word in message_lower for word in ['stranger', 'personal info', 'address', 'phone', 'meet']):
+        return "Great question! 🛡️ Never share personal info (address, phone, school) with people you only know online - they might not be who they say they are! If someone asks to meet you, tell a trusted adult right away. Real friends respect your privacy! Stay smart! 🌟"
+    
+    # Feeling scared/uncomfortable
+    if any(word in message_lower for word in ['scared', 'uncomfortable', 'weird', 'creepy', 'help']):
+        return "I'm glad you're talking about this! 💙 If someone online makes you feel uncomfortable or scared, trust that feeling - it's your brain protecting you! Tell a parent, teacher, or trusted adult right away. It's not tattling, it's being safe. You're brave for speaking up! 👻🌟"
+    
+    # General safety
+    if any(word in message_lower for word in ['safe', 'safety', 'protect', 'secure']):
+        return "You're being smart by thinking about safety! 🛡️ Key tips: 1) Think before you post, 2) Keep passwords strong & secret, 3) If something feels wrong, tell an adult, 4) Block mean people, 5) Remember: I'm always here to help! What specific safety question do you have? 💙"
+    
+    # Passwords
+    if 'password' in message_lower:
+        return "Great question about passwords! 🔐 Make them strong: mix letters, numbers, and symbols. Never share them with anyone (even friends!). Use different passwords for different sites. Think of it like a super-secret shield protecting your stuff! 🛡️✨"
+    
+    # Emergency/serious
+    if any(word in message_lower for word in ['emergency', 'danger', 'threat', 'hurt', 'chase']):
+        return "🚨 This sounds serious! Please talk to a trusted adult RIGHT NOW - a parent, teacher, or call emergency services if you're in danger. If you're being threatened online, screenshot everything and report it. You're not alone - there are people who can help! Stay safe! 💙"
+    
+    # Confused/wtf
+    if any(word in message_lower for word in ['wtf', 'what', 'huh', 'confused', 'don\'t understand']):
+        return "No worries! 👻 I'm here to help with online safety stuff -like dealing with mean messages, strangers online, or any sketchy situations. What's going on that I can help you with? Or just ask me any question! 💙"
+    
+    # Default friendly response
+    return "I'm here to help you stay safe online! 👻💙 You can ask me about dealing with bullies, staying safe from strangers, protecting your info, or anything that makes you uncomfortable online. What would you like to know? ✨"
 
 @app.post("/chat")
 async def chat_endpoint(request: ChatRequest):
