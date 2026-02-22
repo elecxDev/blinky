@@ -144,4 +144,21 @@ document.addEventListener('DOMContentLoaded', function() {
       chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD' });
     });
   }
+
+  // Toggle Sidebar button
+  const toggleSidebarBtn = document.getElementById('toggleSidebarBtn');
+  if (toggleSidebarBtn) {
+    toggleSidebarBtn.addEventListener('click', () => {
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        if (tabs[0]) {
+          chrome.tabs.sendMessage(tabs[0].id, { type: 'TOGGLE_SIDEBAR' }, (response) => {
+            if (chrome.runtime.lastError) {
+              // Content script not loaded on this page
+              alert('Sidebar is only available on supported websites (social media, chat platforms).');
+            }
+          });
+        }
+      });
+    });
+  }
 });

@@ -2,6 +2,91 @@
 
 const API_URL = 'http://localhost:5000/analyze';
 
+// ═══════════════════════════════════════════════════════════════════
+// 🛡️ WEBSITE BLOCKLIST - Inappropriate & Harmful Sites
+// ═══════════════════════════════════════════════════════════════════
+
+const BLOCKED_SITES = {
+  // Adult content sites
+  adult: [
+    'pornhub.com', 'xvideos.com', 'xnxx.com', 'redtube.com', 'youporn.com',
+    'porn.com', 'xhamster.com', 'sex.com', 'tube8.com', 'beeg.com',
+    'spankbang.com', 'eporner.com', 'txxx.com', 'drtuber.com', 'nuvid.com',
+    'xxx.com', 'pornhd.com', 'hdzog.com', 'porn300.com', 'pornktube.com',
+    'onlyfans.com', 'manyvids.com', 'clips4sale.com',
+    // Partial matches (will use .includes())
+    'porn', 'xxx', 'sex', 'adult', 'xvideos', 'xnxx'
+  ],
+  
+  // Gambling sites
+  gambling: [
+    'draftkings.com', 'fanduel.com', 'bet365.com', 'pokerstars.com',
+    'williamhill.com', 'betfair.com', 'bwin.com', 'unibet.com',
+    'casino.com', 'slots.com', 'gambling.com', 'vegas.com',
+    'casino', 'poker', 'slots', 'bet', 'gambling'
+  ],
+  
+  // Scam/phishing patterns
+  scam: [
+    'free-robux', 'free-vbucks', 'get-free-', 'claim-free',
+    'win-iphone', 'you-won', 'claim-prize', 'urgent-security',
+    'verify-account', 'suspended-account', 'unusual-activity',
+    'bit.ly', 'tinyurl.com', 'goo.gl', // URL shorteners often used in scams
+  ],
+  
+  // Spam/suspicious patterns
+  spam: [
+    'click-here-now', 'limited-offer', '100-percent-free',
+    'amazing-offer', 'act-now', 'congratulations-winner'
+  ]
+};
+
+// Check if a URL should be blocked
+function shouldBlockUrl(url) {
+  if (!url) return { block: false };
+  
+  // Skip internal Chrome/extension URLs
+  if (url.startsWith('chrome://') || 
+      url.startsWith('chrome-extension://') || 
+      url.startsWith('edge://') ||
+      url.startsWith('about:') ||
+      url.startsWith('data:')) {
+    return { block: false };
+  }
+  
+  const urlLower = url.toLowerCase();
+  
+  // Check adult content
+  for (const site of BLOCKED_SITES.adult) {
+    if (urlLower.includes(site)) {
+      return { block: true, reason: 'adult', site };
+    }
+  }
+  
+  // Check gambling
+  for (const site of BLOCKED_SITES.gambling) {
+    if (urlLower.includes(site)) {
+      return { block: true, reason: 'gambling', site };
+    }
+  }
+  
+  // Check scam patterns
+  for (const pattern of BLOCKED_SITES.scam) {
+    if (urlLower.includes(pattern)) {
+      return { block: true, reason: 'scam', site: pattern };
+    }
+  }
+  
+  // Check spam patterns
+  for (const pattern of BLOCKED_SITES.spam) {
+    if (urlLower.includes(pattern)) {
+      return { block: true, reason: 'spam', site: pattern };
+    }
+  }
+  
+  return { block: false };
+}
+
 // Create context menu for manual scanning
 chrome.runtime.onInstalled.addListener((details) => {
   chrome.contextMenus.create({
@@ -133,6 +218,49 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
 // Auto-scan new content on supported platforms
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  // ═══ STEP 1: Check for blocked sites FIRST (before page loads) ═══
+  if (changeInfo.url || (changeInfo.status === 'loading' && tab.url)) {
+    const urlToCheck = changeInfo.url || tab.url;
+    
+    // Skip if already on blocked page or internal pages
+    if (urlToCheck.includes('blocked.html') || 
+        urlToCheck.startsWith('chrome://') || 
+        urlToCheck.startsWith('chrome-extension://') ||
+        urlToCheck.startsWith('edge://')) {
+      return;
+    }
+    
+    const blockCheck = shouldBlockUrl(urlToCheck);
+    
+    if (blockCheck.block) {
+      console.log(`🛡️ BLOCKING: ${urlToCheck} (Reason: ${blockCheck.reason})`);
+      
+      // Redirect to blocked page with parameters
+      const blockedPageUrl = chrome.runtime.getURL(
+        `blocked.html?url=${encodeURIComponent(urlToCheck)}&reason=${blockCheck.reason}`
+      );
+      
+      chrome.tabs.update(tabId, { url: blockedPageUrl });
+      
+      // Log the block event
+      chrome.storage.local.get(['blockedSitesLog'], (result) => {
+        const log = result.blockedSitesLog || [];
+        log.push({
+          url: urlToCheck,
+          reason: blockCheck.reason,
+          time: Date.now()
+        });
+        // Keep last 100 blocked attempts
+        chrome.storage.local.set({ 
+          blockedSitesLog: log.slice(-100) 
+        });
+      });
+      
+      return; // Stop processing - page is blocked
+    }
+  }
+  
+  // ═══ STEP 2: If not blocked, continue with normal monitoring ═══
   if (changeInfo.status === 'complete' && tab.url) {
     // Check if it's a social media or chat platform
     const supportedSites = [

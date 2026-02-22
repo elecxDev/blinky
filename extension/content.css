@@ -281,19 +281,20 @@
 
 /* Blinky Sidebar */
 #blinky-sidebar {
-  position: fixed;
-  top: 20px;
-  left: 20px;
-  width: 250px;
-  height: calc(100vh - 40px);
-  background: linear-gradient(135deg, #FFE066 0%, #FFD700 100%);
-  border: 3px solid #FFA500;
-  border-radius: 20px;
-  z-index: 999998;
-  font-family: 'Comic Sans MS', cursive, sans-serif;
-  overflow: hidden;
-  transition: all 0.3s ease;
-  box-shadow: 0 8px 32px rgba(255, 165, 0, 0.3);
+  position: fixed !important;
+  top: 20px !important;
+  left: 20px !important;
+  width: 250px !important;
+  height: calc(100vh - 40px) !important;
+  background: linear-gradient(135deg, #FFE066 0%, #FFD700 100%) !important;
+  border: 3px solid #FFA500 !important;
+  border-radius: 20px !important;
+  z-index: 2147483647 !important;
+  font-family: 'Comic Sans MS', cursive, sans-serif !important;
+  overflow: hidden !important;
+  transition: all 0.3s ease !important;
+  box-shadow: 0 8px 32px rgba(255, 165, 0, 0.3) !important;
+  display: block !important;
 }
 
 #blinky-sidebar.collapsed {
@@ -320,23 +321,25 @@
 
 /* Floating dock tab when collapsed */
 #blinky-dock {
-  position: fixed;
-  top: 50%;
-  left: 10px;
-  transform: translateY(-50%);
-  width: 50px;
-  height: 80px;
-  background: linear-gradient(135deg, #FFE066 0%, #FFD700 100%);
-  border: 3px solid #FFA500;
-  border-radius: 0 25px 25px 0;
-  z-index: 999999;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all 0.3s ease;
-  box-shadow: 4px 0 16px rgba(255, 165, 0, 0.3);
+  position: fixed !important;
+  top: 50% !important;
+  left: 10px !important;
+  transform: translateY(-50%) !important;
+  width: 50px !important;
+  height: 80px !important;
+  background: linear-gradient(135deg, #FFE066 0%, #FFD700 100%) !important;
+  border: 3px solid #FFA500 !important;
+  border-radius: 0 25px 25px 0 !important;
+  z-index: 2147483647 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  transition: all 0.3s ease !important;
+  box-shadow: 4px 0 16px rgba(255, 165, 0, 0.3) !important;
+  visibility: visible !important;
+  opacity: 1 !important;
 }
 
 #blinky-dock:hover {
@@ -369,6 +372,65 @@
   font-weight: bold;
   text-align: center;
   line-height: 1;
+}
+
+/* Notification badge on dock */
+.dock-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  background: #FF4444;
+  color: white;
+  border-radius: 50%;
+  min-width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: bold;
+  border: 2px solid white;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  animation: badgePop 0.3s ease-out;
+}
+
+@keyframes badgePop {
+  0% {
+    transform: scale(0);
+  }
+  50% {
+    transform: scale(1.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Pulse animation for new notifications */
+#blinky-dock.pulse {
+  animation: dockPulse 0.6s ease-out;
+}
+
+@keyframes dockPulse {
+  0%, 100% {
+    transform: translateY(-50%) scale(1);
+  }
+  50% {
+    transform: translateY(-50%) scale(1.1);
+  }
+}
+
+#blinky-dock.right-side.pulse {
+  animation: dockPulseRight 0.6s ease-out;
+}
+
+@keyframes dockPulseRight {
+  0%, 100% {
+    transform: translateY(-50%) scale(1);
+  }
+  50% {
+    transform: translateY(-50%) scale(1.1);
+  }
 }
 
 .sidebar-header {

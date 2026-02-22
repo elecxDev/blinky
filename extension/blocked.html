@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Blinky Protection - Site Blocked</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #FFF9C4 0%, #FFE082 100%);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+
+    .blocked-container {
+      background: white;
+      border-radius: 30px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
+      max-width: 600px;
+      width: 100%;
+      padding: 50px 40px;
+      text-align: center;
+      animation: slideIn 0.5s ease-out;
+    }
+
+    @keyframes slideIn {
+      from {
+        opacity: 0;
+        transform: translateY(-30px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .blinky-mascot {
+      width: 150px;
+      height: 150px;
+      margin: 0 auto 30px;
+      animation: float 3s ease-in-out infinite;
+    }
+
+    @keyframes float {
+      0%, 100% {
+        transform: translateY(0px);
+      }
+      50% {
+        transform: translateY(-15px);
+      }
+    }
+
+    .shield-icon {
+      font-size: 80px;
+      margin-bottom: 20px;
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% {
+        transform: scale(1);
+      }
+      50% {
+        transform: scale(1.1);
+      }
+    }
+
+    h1 {
+      color: #FF6B6B;
+      font-size: 32px;
+      margin-bottom: 20px;
+      font-weight: bold;
+    }
+
+    .blocked-reason {
+      background: #FFF3E0;
+      border-left: 5px solid #FF8A00;
+      padding: 20px;
+      border-radius: 10px;
+      margin: 25px 0;
+      text-align: left;
+    }
+
+    .blocked-reason strong {
+      color: #FF8A00;
+      font-size: 16px;
+      display: block;
+      margin-bottom: 10px;
+    }
+
+    .blocked-reason p {
+      color: #666;
+      line-height: 1.6;
+      font-size: 15px;
+    }
+
+    .blocked-url {
+      background: #F5F5F5;
+      padding: 15px;
+      border-radius: 10px;
+      margin: 20px 0;
+      word-break: break-all;
+      font-family: 'Courier New', monospace;
+      color: #666;
+      font-size: 13px;
+    }
+
+    .message {
+      color: #555;
+      line-height: 1.8;
+      font-size: 17px;
+      margin: 25px 0;
+    }
+
+    .supportive-message {
+      background: #E8F5E9;
+      border-left: 5px solid #4CAF50;
+      padding: 20px;
+      border-radius: 10px;
+      margin: 25px 0;
+      text-align: left;
+    }
+
+    .supportive-message p {
+      color: #2E7D32;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    .action-buttons {
+      display: flex;
+      gap: 15px;
+      margin-top: 30px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .btn {
+      padding: 15px 30px;
+      border: none;
+      border-radius: 25px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-primary {
+      background: #4CAF50;
+      color: white;
+    }
+
+    .btn-primary:hover {
+      background: #45a049;
+      transform: translateY(-2px);
+      box-shadow: 0 5px 15px rgba(76, 175, 80, 0.3);
+    }
+
+    .btn-secondary {
+      background: #2196F3;
+      color: white;
+    }
+
+    .btn-secondary:hover {
+      background: #1976D2;
+      transform: translateY(-2px);
+      box-shadow: 0 5px 15px rgba(33, 150, 243, 0.3);
+    }
+
+    .btn-tertiary {
+      background: #f5f5f5;
+      color: #666;
+    }
+
+    .btn-tertiary:hover {
+      background: #e0e0e0;
+    }
+
+    .protection-badge {
+      display: inline-block;
+      background: #E3F2FD;
+      color: #1976D2;
+      padding: 10px 20px;
+      border-radius: 20px;
+      font-size: 14px;
+      margin-top: 20px;
+      font-weight: 600;
+    }
+
+    .stats {
+      display: flex;
+      justify-content: center;
+      gap: 30px;
+      margin-top: 30px;
+      padding-top: 30px;
+      border-top: 2px solid #f0f0f0;
+    }
+
+    .stat-item {
+      text-align: center;
+    }
+
+    .stat-number {
+      font-size: 28px;
+      font-weight: bold;
+      color: #FF8A00;
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: #999;
+      margin-top: 5px;
+    }
+
+    .emoji {
+      font-size: 24px;
+    }
+  </style>
+</head>
+<body>
+  <div class="blocked-container">
+    <div class="shield-icon">🛡️</div>
+    <img src="images/blinky_single_cry.png" alt="Blinky" class="blinky-mascot" id="blinkyImage">
+    
+    <h1>Hang on! Blinky stopped you 💛</h1>
+    
+    <p class="message">
+      I noticed you were trying to visit a website that might not be safe for you.
+    </p>
+
+    <div class="blocked-reason" id="reasonBox">
+      <strong id="reasonTitle">🚫 Why this site is blocked:</strong>
+      <p id="reasonText">This website may contain content that's not appropriate or could be harmful.</p>
+    </div>
+
+    <div class="blocked-url" id="blockedUrl">
+      <strong>🔗 Blocked:</strong> <span id="urlDisplay">Loading...</span>
+    </div>
+
+    <div class="supportive-message">
+      <p>
+        <strong>Hey, you're doing great! 🌟</strong><br>
+        It's totally normal to be curious, but I'm here to keep you safe online. 
+        If you need help with something or want to search for something, there are safer ways to do it!
+      </p>
+    </div>
+
+    <div class="action-buttons">
+      <button class="btn btn-primary" id="goBackBtn">
+        ⬅️ Go Back Safely
+      </button>
+      <button class="btn btn-secondary" id="safeSearchBtn">
+        🔍 Safe Search Instead
+      </button>
+      <button class="btn btn-tertiary" id="dashboardBtn">
+        👨‍👩‍👧 Contact Parent
+      </button>
+    </div>
+
+    <div class="protection-badge">
+      ✅ Blinky Protection Active
+    </div>
+
+    <div class="stats">
+      <div class="stat-item">
+        <div class="stat-number" id="blockedCount">0</div>
+        <div class="stat-label">Sites Blocked Today</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-number">100%</div>
+        <div class="stat-label">Protected</div>
+      </div>
+    </div>
+
+    <div style="margin-top: 30px; padding: 20px; background: #E3F2FD; border-radius: 15px; text-align: left;">
+      <div style="font-size: 14px; color: #1976D2; margin-bottom: 8px; font-weight: 600;">💡 Safe Browsing Tip:</div>
+      <div style="font-size: 13px; color: #555; line-height: 1.6;" id="safetyTip">
+        If you ever see a link that looks suspicious or someone asks you to click a weird link, 
+        it's always better to ask a trusted adult first. Blinky is here 24/7 to help keep you safe! 🛡️
+      </div>
+    </div>
+  </div>
+
+  <script src="blocked.js"></script>
+</body>
+</html>

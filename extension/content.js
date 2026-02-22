@@ -62,6 +62,10 @@ class BlinkyMonitor {
         case 'GET_THREAT_LOG':
           sendResponse({ threats: this.threatLog, conversations: this.conversationHistory });
           break;
+        case 'TOGGLE_SIDEBAR':
+          this.toggleSidebar();
+          sendResponse({success: true});
+          break;
       }
     });
 
@@ -70,6 +74,39 @@ class BlinkyMonitor {
 
     // Start monitoring immediately for chat platforms
     this.startMonitoring();
+    
+    // Create dock immediately on page load so it's always visible
+    // Wait for DOM to be ready
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => {
+        this.initializeSidebarAndDock();
+      });
+    } else {
+      // DOM already loaded
+      this.initializeSidebarAndDock();
+    }
+  }
+  
+  initializeSidebarAndDock() {
+    console.log('🚀 Initializing sidebar and dock...');
+    
+    // Make sure body exists
+    if (!document.body) {
+      console.warn('⚠️ Body not ready yet, retrying in 100ms...');
+      setTimeout(() => this.initializeSidebarAndDock(), 100);
+      return;
+    }
+    
+    // Create sidebar (collapsed)
+    const sidebar = this.createSidebar();
+    sidebar.classList.add('collapsed');
+    document.body.appendChild(sidebar);
+    console.log('✅ Sidebar created and added (collapsed)');
+    
+    // Create dock (always visible)
+    const dock = this.createDock();
+    document.body.appendChild(dock);
+    console.log('✅ Dock created and added (always visible)');
   }
 
   loadThreatLog() {
@@ -650,15 +687,20 @@ class BlinkyMonitor {
   }
 
   showBlinkyWarning(data, originalText) {
-    console.log('👻 Showing Blinky warning:', data);
+    console.log('👻 showBlinkyWarning called with threat level:', data.threat_level, 'Text:', originalText.substring(0, 30));
+    
+    // Always add to sidebar notifications
+    console.log('🔔 Calling showSidebarNotification from showBlinkyWarning...');
+    this.showSidebarNotification(data, originalText);
     
     // Don't show if panel already exists
     if (this.blinkyPanel) {
-      console.log('🚫 Panel already showing, skipping');
+      console.log('🚫 Panel already showing, skipping panel creation');
       return;
     }
 
     // Create Blinky warning panel
+    console.log('📋 Creating Blinky panel...');
     this.blinkyPanel = this.createBlinkyPanel(data, originalText);
     document.body.appendChild(this.blinkyPanel);
     
@@ -887,18 +929,73 @@ class BlinkyMonitor {
   }
   
   showSidebarNotification(data, text) {
-    // Create or update sidebar
+    console.log('🔔 [showSidebarNotification] ENTRY - threat level:', data.threat_level, 'score:', data.score);
+    
+    // Get existing sidebar and dock (they should always exist now)
     let sidebar = document.getElementById('blinky-sidebar');
-    if (!sidebar) {
-      sidebar = this.createSidebar();
-      document.body.appendChild(sidebar);
+    let dock = document.getElementById('blinky-dock');
+    
+    console.log('📦 [showSidebarNotification] Current state - Sidebar exists:', !!sidebar, ' | Dock exists:', !!dock);
+    
+    // If they don't exist for some reason, create them
+    if (!sidebar || !dock) {
+      console.warn('⚠️ [showSidebarNotification] Sidebar or dock missing, recreating...');
+      this.initializeSidebarAndDock();
+      sidebar = document.getElementById('blinky-sidebar');
+      dock = document.getElementById('blinky-dock');
     }
+    
+    console.log('📌 [showSidebarNotification] Getting notifications list...');
+    const notificationsList = sidebar.querySelector('.notifications-list');
+    
+    console.log('📌 [showSidebarNotification] Notifications list found:', !!notificationsList);
+    
+    if (!notificationsList) {
+      console.error('❌ [showSidebarNotification] CRITICAL: notifications-list element not found in sidebar!');
+      console.log('Sidebar HTML:', sidebar.innerHTML ? sidebar.innerHTML.substring(0, 200) : 'NO HTML');
+      return;
+    }
+    
+    console.log('📌 [showSidebarNotification] Notifications list current children count:', notificationsList.children.length);
+    console.log('📌 [showSidebarNotification] Notifications list styles:', window.getComputedStyle(notificationsList).display, window.getComputedStyle(notificationsList).visibility);
+    
+    // Update badge count if sidebar is collapsed
+    if (sidebar.classList.contains('collapsed')) {
+      console.log('💼 [showSidebarNotification] Sidebar is collapsed, showing dock badge');
+      
+      let badge = document.getElementById('dock-badge');
+      
+      if (!badge) {
+        console.log('🎫 [showSidebarNotification] Creating new badge...');
+        badge = document.createElement('div');
+        badge.className = 'dock-badge';
+        badge.id = 'dock-badge';
+        badge.textContent = '1';
+        dock.appendChild(badge);
+        console.log('✅ [showSidebarNotification] Badge created and added to dock');
+      } else {
+        // Update existing badge count
+        const notifCount = notificationsList ? notificationsList.children.length + 1 : 1;
+        badge.textContent = Math.min(notifCount, 99); // Cap at 99
+        console.log('🎫 [showSidebarNotification] Badge updated, new count:', badge.textContent);
+      }
+      
+      badge.style.display = 'flex';
+      
+      // Pulse animation on new notification
+      dock.classList.add('pulse');
+      setTimeout(() => dock.classList.remove('pulse'), 600);
+      console.log('✨ [showSidebarNotification] Pulse animation added to dock');
+    }
+    
+    console.log('📝 [showSidebarNotification] Creating notification element...');
     
     // Add notification to sidebar
     const notificationId = 'notif-' + Date.now();
     const notification = document.createElement('div');
     notification.className = `blinky-notification ${data.threat_level.toLowerCase()}`;
     notification.id = notificationId;
+    
     // Censor the text in sidebar
     const censoredText = this.censorText(text);
     const displayText = censoredText.substring(0, 40) + (censoredText.length > 40 ? '...' : '');
@@ -935,21 +1032,40 @@ class BlinkyMonitor {
       </div>
     `;
     
+    console.log('✅ [showSidebarNotification] Notification HTML created');
+    
     // Add click handler to header
     const header = notification.querySelector('.notification-header');
     header.addEventListener('click', () => this.toggleNotification(notificationId));
+    console.log('✅ [showSidebarNotification] Click handler added to notification');
     
-    const notificationsList = sidebar.querySelector('.notifications-list');
+    console.log('📌 [showSidebarNotification] About to insert notification. List currently has:', notificationsList.children.length, 'children');
     notificationsList.insertBefore(notification, notificationsList.firstChild);
+    console.log('✅ [showSidebarNotification] Notification inserted! List now has:', notificationsList.children.length, 'children');
+    
+    // Verify the notification is actually in the DOM
+    const addedNotif = document.getElementById(notificationId);
+    console.log('🔍 [showSidebarNotification] Verification - notification exists in DOM:', !!addedNotif);
+    if (addedNotif) {
+      console.log('🔍 [showSidebarNotification] Notification computed styles:', {
+        display: window.getComputedStyle(addedNotif).display,
+        visibility: window.getComputedStyle(addedNotif).visibility,
+        opacity: window.getComputedStyle(addedNotif).opacity,
+        height: window.getComputedStyle(addedNotif).height
+      });
+    }
     
     // Limit to 5 notifications
     const notifications = notificationsList.children;
     if (notifications.length > 5) {
       notifications[notifications.length - 1].remove();
+      console.log('🧹 [showSidebarNotification] Removed old notification (limit 5)');
     }
     
     // Start cleanup monitoring
     this.startCleanupMonitoring();
+    console.log('✅ [showSidebarNotification] Cleanup monitoring started');
+    console.log('🔔 [showSidebarNotification] EXIT - sidebar notification complete');
   }
   
   toggleNotification(notificationId) {
@@ -1078,6 +1194,7 @@ class BlinkyMonitor {
   }
   
   createSidebar() {
+    console.log('🏗️ Creating sidebar element...');
     const sidebar = document.createElement('div');
     sidebar.id = 'blinky-sidebar';
     sidebar.innerHTML = `
@@ -1104,6 +1221,8 @@ class BlinkyMonitor {
         <small>Click highlighted text for details</small>
       </div>
     `;
+    
+    console.log('✅ Sidebar element created with ID:', sidebar.id);
     
     // Load and display emergency contact info
     this.loadEmergencyContacts();
@@ -1143,6 +1262,7 @@ class BlinkyMonitor {
   }
   
   createDock() {
+    console.log('🏗️ Creating dock element...');
     const dock = document.createElement('div');
     dock.id = 'blinky-dock';
     
@@ -1157,24 +1277,65 @@ class BlinkyMonitor {
       <div class="dock-text">BLINKY</div>
     `;
     dock.onclick = () => this.toggleSidebar();
+    console.log('✅ Dock element created with ID:', dock.id);
     return dock;
   }
   
   toggleSidebar() {
-    const sidebar = document.getElementById('blinky-sidebar');
+    console.log('🔄 toggleSidebar called');
+    let sidebar = document.getElementById('blinky-sidebar');
     let dock = document.getElementById('blinky-dock');
+    const badge = document.getElementById('dock-badge');
+    
+    console.log('📦 Current state - Sidebar:', !!sidebar, 'Dock:', !!dock, 'Badge:', !!badge);
+    
+    // If sidebar doesn't exist, create it and show it
+    if (!sidebar) {
+      console.log('🆕 Sidebar does not exist, creating...');
+      sidebar = this.createSidebar();
+      document.body.appendChild(sidebar);
+      console.log('✅ Sidebar created and appended (visible)');
+      // Don't add 'collapsed' class - show it immediately
+      return; // Exit here, sidebar is now visible
+    }
     
     if (sidebar) {
+      console.log('🔍 Sidebar exists, checking collapsed state:', sidebar.classList.contains('collapsed'));
       if (sidebar.classList.contains('collapsed')) {
         // Show sidebar, hide dock
+        console.log('📖 Expanding sidebar...');
         sidebar.classList.remove('collapsed');
-        if (dock) dock.remove();
+        if (dock) {
+          console.log('🗑️ Removing dock');
+          dock.remove();
+        }
+        
+        // Clear badge count since user is viewing notifications
+        if (badge) {
+          console.log('🗑️ Removing badge');
+          badge.remove();
+        }
       } else {
         // Hide sidebar, show dock
+        console.log('📕 Collapsing sidebar...');
         sidebar.classList.add('collapsed');
         if (!dock) {
+          console.log('🆕 Creating dock for collapsed sidebar...');
           dock = this.createDock();
           document.body.appendChild(dock);
+          
+          // Recreate badge with current count
+          const notificationsList = sidebar.querySelector('.notifications-list');
+          const notifCount = notificationsList ? notificationsList.children.length : 0;
+          console.log('📊 Notification count:', notifCount);
+          if (notifCount > 0) {
+            const newBadge = document.createElement('div');
+            newBadge.className = 'dock-badge';
+            newBadge.id = 'dock-badge';
+            newBadge.textContent = Math.min(notifCount, 99);
+            dock.appendChild(newBadge);
+            console.log('🔔 Badge added with count:', newBadge.textContent);
+          }
         }
       }
     }
@@ -1182,29 +1343,46 @@ class BlinkyMonitor {
   
   toggleSidebarPosition() {
     const sidebar = document.getElementById('blinky-sidebar');
+    const dock = document.getElementById('blinky-dock');
+    
     if (sidebar) {
       if (sidebar.classList.contains('left-side')) {
         sidebar.classList.remove('left-side');
         sidebar.classList.add('right-side');
+        if (dock) {
+          dock.classList.remove('left-side');
+          dock.classList.add('right-side');
+        }
       } else {
         sidebar.classList.remove('right-side');
         sidebar.classList.add('left-side');
+        if (dock) {
+          dock.classList.remove('right-side');
+          dock.classList.add('left-side');
+        }
       }
     }
   }
 
   async analyzeTextDirect(text, context = 'manual', element = null) {
+    console.log('📝 analyzeTextDirect called:', { context, textLength: text.length, hasElement: !!element });
+    
     // Check cache first
     const hash = this.hashText(text);
     const cached = this.scanCache.get(hash);
     if (cached && (Date.now() - cached.timestamp < this.cacheExpiry)) {
-      if (cached.result && cached.result.score >= 20 && element) {
+      console.log('💾 Using cached result, score:', cached.result?.score);
+      if (cached.result && cached.result.score >= 20) {
+        console.log('🔴 Cached threat detected, calling addThreatToBatch');
         this.addThreatToBatch(cached.result, text, element);
+      } else {
+        this.showSafeMessage(context);
       }
       return;
     }
 
     try {
+      console.log('🌐 Calling API for analysis...');
       const response = await fetch('http://localhost:5000/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1214,11 +1392,14 @@ class BlinkyMonitor {
       if (!response.ok) throw new Error(`Server error: ${response.status}`);
 
       const result = await response.json();
+      console.log('📊 API Response:', { success: result.success, score: result.data?.score, thread_level: result.data?.threat_level });
       
       // Cache the result
       this.scanCache.set(hash, { result: result.data, timestamp: Date.now() });
       
       if (result.success && result.data.score >= 20) {
+        console.log('🚨 Threat detected! Score:', result.data.score, 'Level:', result.data.threat_level);
+        console.log('📋 Calling addThreatToBatch with:', { score: result.data.score, element });
         this.addThreatToBatch(result.data, text, element);
         
         // Track in conversation history
@@ -1237,6 +1418,7 @@ class BlinkyMonitor {
         });
         this.saveThreatLog();
       } else {
+        console.log('✅ Content is safe or score too low:', result.data?.score);
         this.showSafeMessage(context);
       }
       
@@ -1264,21 +1446,33 @@ class BlinkyMonitor {
     }
   }
   
-  addThreatToBatch(data, text, element = null) {
+  addThreatToBatch(data, text, element = null, context = 'auto') {
+    console.log('🚨 [addThreatToBatch] Adding threat to batch:', { text: text.substring(0, 30), hasElement: !!element, threatLevel: data.threat_level, context });
+    
     this.pendingThreats.push({ data, text, element });
     
-    console.log('🚨 Adding threat to batch:', { text: text.substring(0, 30), hasElement: !!element });
-    
+    console.log('🎨 [addThreatToBatch] Checking if element needs highlighting...');
     // Highlight immediately if element provided
     if (element && element.parentNode) {
-      console.log('🎨 Attempting to highlight element');
-      this.highlightUnsafeText(element, data);
+      console.log('🎨 [addThreatToBatch] Attempting to highlight element');
+      try {
+        this.highlightUnsafeText(element, data);
+        console.log('✅ [addThreatToBatch] Element highlighted successfully');
+      } catch (highlightError) {
+        console.error('❌ [addThreatToBatch] Error highlighting:', highlightError);
+      }
     } else {
-      console.log('⚠️ No element to highlight, adding to sidebar only');
+      console.log('⚠️ [addThreatToBatch] No element to highlight, adding to sidebar only');
     }
     
     // Always show in sidebar
-    this.showSidebarNotification(data, text);
+    console.log('📌 [addThreatToBatch] Calling showSidebarNotification...');
+    try {
+      this.showSidebarNotification(data, text, context);
+      console.log('✅ [addThreatToBatch] showSidebarNotification completed');
+    } catch (sidebarError) {
+      console.error('❌ [addThreatToBatch] Error in showSidebarNotification:', sidebarError);
+    }
     
     // Clear pending threats immediately since we processed this one
     this.pendingThreats = [];
